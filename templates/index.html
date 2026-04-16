@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>URL Shortener</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <h1>URL Shortener</h1>
+
+        {% if error %}
+        <div class="error-banner">{{ error }}</div>
+        {% endif %}
+
+        <form id="shorten-form">
+            <label for="url-input">Paste your URL</label>
+            <input type="url" id="url-input" placeholder="https://example.com/very/long/url" required>
+            <div class="ttl-row">
+                <label for="ttl-input">Expires in (hours)</label>
+                <input type="number" id="ttl-input" value="24" min="1" max="8760" step="1">
+            </div>
+            <button type="submit">Shorten</button>
+        </form>
+
+        <div id="error-msg" class="error-msg" hidden></div>
+
+        <div id="result" class="result-card" hidden>
+            <p class="result-label">Your shortened URL</p>
+            <div class="result-url-row">
+                <a id="result-link" href="#" target="_blank"></a>
+                <button id="copy-btn" type="button">Copy</button>
+            </div>
+            <p id="result-meta" class="result-meta"></p>
+        </div>
+
+        <hr>
+
+        <details class="stats-section">
+            <summary>Look up click stats</summary>
+            <form id="stats-form">
+                <input type="text" id="stats-input" placeholder="Short code (e.g. AbCdEfGh)" required>
+                <button type="submit">Get Stats</button>
+            </form>
+            <div id="stats-result" class="stats-result" hidden></div>
+        </details>
+    </div>
+
+    <script>
+        const form = document.getElementById("shorten-form");
+        const errorMsg = document.getElementById("error-msg");
+        const resultCard = document.getElementById("result");
+        const resultLink = document.getElementById("result-link");
+        const resultMeta = document.getElementById("result-meta");
+        const copyBtn = document.getElementById("copy-btn");
+
+        form.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            errorMsg.hidden = true;
+            resultCard.hidden = true;
+
+            const url = document.getElementById("url-input").value.trim();
+            const ttl = parseInt(document.getElementById("ttl-input").value, 10);
+
+            try {
+                const res = await fetch("/api/shorten", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ url, ttl_hours: ttl }),
+                });
+                const data = await res.json();
+
+                if (!res.ok) {
+                    errorMsg.textContent = data.error || "Something went wrong";
+                    errorMsg.hidden = false;
+                    return;
+                }
+
+                resultLink.href = data.short_url;
+                resultLink.textContent = data.short_url;
+
+                const expires = new Date(data.expires_at).toLocaleString();
+                const status = data.is_new ? "New link created" : "Existing link refreshed";
+                resultMeta.textContent = status + " · Expires: " + expires;
+
+                resultCard.hidden = false;
+            } catch {
+                errorMsg.textContent = "Network error. Please try again.";
+                errorMsg.hidden = false;
+            }
+        });
+
+        copyBtn.addEventListener("click", () => {
+            navigator.clipboard.writeText(resultLink.href).then(() => {
+                copyBtn.textContent = "Copied!";
+                setTimeout(() => { copyBtn.textContent = "Copy"; }, 1500);
+            });
+        });
+
+        const statsForm = document.getElementById("stats-form");
+        const statsResult = document.getElementById("stats-result");
+
+        statsForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            statsResult.hidden = true;
+
+            const code = document.getElementById("stats-input").value.trim();
+            if (!code) return;
+
+            try {
+                const res = await fetch("/api/stats/" + encodeURIComponent(code));
+                const data = await res.json();
+
+                if (!res.ok) {
+                    statsResult.textContent = data.error || "Not found";
+                    statsResult.className = "stats-result error-msg";
+                    statsResult.hidden = false;
+                    return;
+                }
+
+                const created = new Date(data.created_at).toLocaleString();
+                const expires = new Date(data.expires_at).toLocaleString();
+                const expired = data.is_expired ? " (expired)" : "";
+
+                statsResult.innerHTML = "";
+                statsResult.className = "stats-result";
+
+                const table = document.createElement("table");
+                const rows = [
+                    ["Original URL", data.original_url],
+                    ["Click Count", data.click_count],
+                    ["Created", created],
+                    ["Expires", expires + expired],
+                ];
+                for (const [label, value] of rows) {
+                    const tr = document.createElement("tr");
+                    const th = document.createElement("th");
+                    th.textContent = label;
+                    const td = document.createElement("td");
+                    td.textContent = value;
+                    tr.appendChild(th);
+                    tr.appendChild(td);
+                    table.appendChild(tr);
+                }
+                statsResult.appendChild(table);
+                statsResult.hidden = false;
+            } catch {
+                statsResult.textContent = "Network error";
+                statsResult.className = "stats-result error-msg";
+                statsResult.hidden = false;
+            }
+        });
+    </script>
+</body>
+</html>
